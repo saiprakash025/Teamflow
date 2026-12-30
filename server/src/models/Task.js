@@ -17,6 +17,7 @@ const taskSchema = new mongoose.Schema(
 
     assignee: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     dueDate: { type: Date },
+    completedAt: { type: Date },
     project: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Project',
@@ -41,5 +42,21 @@ const taskSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+// Records when a task was finished; reports use this instead of updatedAt.
+taskSchema.pre('save', function () {
+  if (this.status !== 'done') {
+    this.completedAt = undefined;
+  } else if (!this.completedAt) {
+    // Tasks finished before this field existed keep their last update time.
+    this.completedAt = this.isModified('status') ? new Date() : this.updatedAt || new Date();
+  }
+});
+
+taskSchema.index({ project: 1, status: 1 });
+taskSchema.index({ assignee: 1, status: 1 });
+taskSchema.index({ parent: 1 });
+taskSchema.index({ blockedBy: 1 });
+taskSchema.index({ blocks: 1 });
 
 module.exports = mongoose.model('Task', taskSchema);

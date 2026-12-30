@@ -14,10 +14,14 @@ export default function ReviewerStatus({ reviewers, reviews }) {
       </div>
       {reviewers.map((r) => {
         const status = statusFor(r._id);
+        const comment = reviews.find((v) => (v.reviewer._id || v.reviewer) === r._id)?.comment;
         return (
-          <div key={r._id} className="reviewer-row">
-            <span>{r.name}</span>
-            <span className={`badge badge-${status}`}>{status}</span>
+          <div key={r._id}>
+            <div className="reviewer-row">
+              <span>{r.name}</span>
+              <span className={`badge badge-${status}`}>{status}</span>
+            </div>
+            {comment && <p className="disabled-note" style={{ marginTop: 0 }}>{comment}</p>}
           </div>
         );
       })}

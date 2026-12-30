@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { usersApi } from '../api/endpoints';
+import { clickable } from '../utils/clickable';
 
 function buildTree(comments) {
   const byId = {};
@@ -83,7 +84,7 @@ function CommentComposer({ onSubmit, placeholder = 'Write a comment…', autoFoc
       {mentionResults.length > 0 && (
         <div className="autocomplete-list">
           {mentionResults.map((u) => (
-            <div key={u._id} className="autocomplete-item" onClick={() => pickMention(u)}>
+            <div key={u._id} className="autocomplete-item" {...clickable(() => pickMention(u))}>
               {u.name} <span style={{ color: 'var(--text-muted)' }}>({u.email})</span>
             </div>
           ))}
@@ -96,14 +97,16 @@ function CommentComposer({ onSubmit, placeholder = 'Write a comment…', autoFoc
   );
 }
 
-function CommentNode({ node, onReply, replyingTo, setReplyingTo }) {
+function CommentNode({ node, onReply, replyingTo, setReplyingTo, readOnly }) {
   return (
     <div className={`comment ${node.parentComment ? 'reply' : ''}`}>
       <div className="comment-author">{node.author?.name || 'Unknown'}</div>
       <div className="comment-body">{renderBody(node.body)}</div>
-      <button className="comment-reply-btn" onClick={() => setReplyingTo(replyingTo === node._id ? null : node._id)}>
-        Reply
-      </button>
+      {!readOnly && (
+        <button className="comment-reply-btn" onClick={() => setReplyingTo(replyingTo === node._id ? null : node._id)}>
+          Reply
+        </button>
+      )}
 
       {replyingTo === node._id && (
         <div style={{ marginTop: 8 }}>
@@ -119,27 +122,27 @@ function CommentNode({ node, onReply, replyingTo, setReplyingTo }) {
       )}
 
       {node.children.map((child) => (
-        <CommentNode key={child._id} node={child} onReply={onReply} replyingTo={replyingTo} setReplyingTo={setReplyingTo} />
+        <CommentNode key={child._id} node={child} onReply={onReply} replyingTo={replyingTo} setReplyingTo={setReplyingTo} readOnly={readOnly} />
       ))}
     </div>
   );
 }
 
-export default function CommentThread({ comments, onAddComment }) {
+export default function CommentThread({ comments, onAddComment, readOnly = false }) {
   const [replyingTo, setReplyingTo] = useState(null);
   const tree = buildTree(comments || []);
 
   return (
     <div>
       {tree.map((node) => (
-        <CommentNode key={node._id} node={node} onReply={onAddComment} replyingTo={replyingTo} setReplyingTo={setReplyingTo} />
+        <CommentNode key={node._id} node={node} onReply={onAddComment} replyingTo={replyingTo} setReplyingTo={setReplyingTo} readOnly={readOnly} />
       ))}
 
       {tree.length === 0 && (
         <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 10 }}>No comments yet.</div>
       )}
 
-      <CommentComposer onSubmit={(data) => onAddComment({ ...data, parentComment: null })} />
+      {!readOnly && <CommentComposer onSubmit={(data) => onAddComment({ ...data, parentComment: null })} />}
     </div>
   );
 }

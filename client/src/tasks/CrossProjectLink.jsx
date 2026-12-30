@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { projectsApi, projectTaskLinksApi } from '../api/endpoints';
 import { useToast } from '../context/ToastContext';
+import { clickable } from '../utils/clickable';
 
-export default function CrossProjectLink({ task, currentProjectId }) {
+export default function CrossProjectLink({ task, currentProjectId, canEdit }) {
   const { showToast } = useToast();
   const [links, setLinks] = useState(null);
   const [projects, setProjects] = useState([]);
@@ -54,9 +55,11 @@ export default function CrossProjectLink({ task, currentProjectId }) {
           {links.map((l) => (
             <span key={l._id} className="chip">
               {l.project?.name}
-              <button onClick={() => unlink(l._id)} title="Remove link">
-                ✕
-              </button>
+              {canEdit && (
+                <button onClick={() => unlink(l._id)} title="Remove link">
+                  ✕
+                </button>
+              )}
             </span>
           ))}
         </div>
@@ -67,7 +70,7 @@ export default function CrossProjectLink({ task, currentProjectId }) {
         </div>
       )}
 
-      {!picking && (
+      {canEdit && !picking && (
         <button className="btn btn-sm" onClick={startLinking}>
           + Link to another project
         </button>
@@ -76,7 +79,7 @@ export default function CrossProjectLink({ task, currentProjectId }) {
       {picking && (
         <div>
           {projects.map((p) => (
-            <div key={p._id} className="autocomplete-item" onClick={() => linkTo(p._id)}>
+            <div key={p._id} className="autocomplete-item" {...clickable(() => linkTo(p._id))}>
               {p.name}
             </div>
           ))}

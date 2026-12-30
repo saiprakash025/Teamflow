@@ -1,5 +1,5 @@
 export default function ProjectHeader({ project, role, onOpenMembers, onDeleteProject }) {
-  const isAdmin = role === 'owner' || role === 'admin';
+  const isOwner = role === 'owner';
 
   return (
     <div className="project-header">
@@ -11,7 +11,7 @@ export default function ProjectHeader({ project, role, onOpenMembers, onDeletePr
         <button className="btn btn-sm" onClick={onOpenMembers}>
           Members
         </button>
-        {isAdmin && (
+        {isOwner && (
           <button className="btn btn-sm btn-danger" onClick={onDeleteProject}>
             Delete Project
           </button>

@@ -25,7 +25,8 @@ router.get('/:projectId', requireAuth, async (req, res) => {
 
     res.json({
       viewPreference: pref ? pref.viewPreference : 'kanban',
-      theme: pref ? pref.theme : 'light',
+      // null means "nothing chosen": the client keeps its current theme.
+      theme: pref && (pref.themeSet || pref.theme === 'dark') ? pref.theme : null,
     });
   } catch (err) {
     console.error('Get preference error:', err);
@@ -60,7 +61,7 @@ router.put('/:projectId', requireAuth, async (req, res) => {
       {
         $set: {
           ...(viewPreference ? { viewPreference } : {}),
-          ...(theme ? { theme } : {}),
+          ...(theme ? { theme, themeSet: true } : {}),
         },
       },
       { new: true, upsert: true, setDefaultsOnInsert: true }

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { projectsApi } from '../api/endpoints';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { clickable } from '../utils/clickable';
 import LoadingSkeleton from '../components/LoadingSkeleton';
 import EmptyState from '../components/EmptyState';
 import CreateProjectModal from './CreateProjectModal';
@@ -65,7 +66,7 @@ export default function Dashboard() {
       {projects && projects.length > 0 && (
         <div className="project-grid">
           {projects.map((p) => (
-            <div key={p._id} className="project-card card" onClick={() => navigate(`/projects/${p._id}`)}>
+            <div key={p._id} className="project-card card" {...clickable(() => navigate(`/projects/${p._id}`))}>
               <h3>{p.name}</h3>
               <p style={{ fontSize: 13, color: 'var(--text-muted)', minHeight: 36 }}>
                 {p.description || 'No description'}

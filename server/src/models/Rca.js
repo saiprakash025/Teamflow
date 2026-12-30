@@ -91,6 +91,8 @@ const rcaSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+rcaSchema.index({ task: 1 });
+
 const Rca = mongoose.model('Rca', rcaSchema);
 
 module.exports = Rca;

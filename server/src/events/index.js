@@ -31,9 +31,9 @@ notificationBus.on('notify', async (payload) => {
       type,
       entityId: entityId || null,
       createdAt: { $gte: tenMinutesAgo },
-    });
+    }).sort({ createdAt: -1, _id: -1 });
 
-    if (existing) {
+    if (existing && existing.message === message) {
       console.log(
         `Dedup: skipping duplicate notification for user=${userId}, type=${type}, entityId=${entityId}`
       );

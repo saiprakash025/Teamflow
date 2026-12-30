@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { clickable } from '../utils/clickable';
 import { tasksApi, usersApi } from '../api/endpoints';
 
 export default function RcaForm({ projectId, initialRca, onSubmit, onCancel }) {
@@ -100,11 +101,11 @@ export default function RcaForm({ projectId, initialRca, onSubmit, onCancel }) {
                 <div
                   key={t._id}
                   className="autocomplete-item"
-                  onClick={() => {
+                  {...clickable(() => {
                     setTaskId(t._id);
                     setTaskQuery(t.title);
                     setTaskResults([]);
-                  }}
+                  })}
                 >
                   {t.title}
                 </div>
@@ -142,7 +143,7 @@ export default function RcaForm({ projectId, initialRca, onSubmit, onCancel }) {
         {reviewerResults.length > 0 && (
           <div className="autocomplete-list">
             {reviewerResults.map((u) => (
-              <div key={u._id} className="autocomplete-item" onClick={() => addReviewer(u)}>
+              <div key={u._id} className="autocomplete-item" {...clickable(() => addReviewer(u))}>
                 {u.name}
               </div>
             ))}

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { usersApi, projectsApi } from '../api/endpoints';
 import { useToast } from '../context/ToastContext';
+import { clickable } from '../utils/clickable';
 
 export default function MembersModal({ project, isAdmin, onClose, onUpdated }) {
   const { showToast } = useToast();
@@ -17,6 +18,22 @@ export default function MembersModal({ project, isAdmin, onClose, onUpdated }) {
     }
     const res = await usersApi.search(q);
     setResults(res.data);
+  }
+
+  async function removeMember(userId) {
+    setSaving(true);
+    try {
+      const nextMembers = project.members
+        .map((m) => ({ user: m.user?._id || m.user, role: m.role }))
+        .filter((m) => m.user !== userId);
+      await projectsApi.setMembers(project._id, nextMembers);
+      showToast('Member removed', 'success');
+      onUpdated();
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Unable to remove member', 'error');
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function addMember(user) {
@@ -51,7 +68,19 @@ export default function MembersModal({ project, isAdmin, onClose, onUpdated }) {
         {project.members.map((m) => (
           <div key={m.user._id || m.user} className="reviewer-row">
             <span>{m.user.name || m.user}</span>
-            <span className="role-badge">{m.role}</span>
+            <span>
+              <span className="role-badge">{m.role}</span>
+              {isAdmin && (m.user._id || m.user) !== (project.owner._id || project.owner) && (
+                <button
+                  className="btn btn-sm btn-danger"
+                  style={{ marginLeft: 8 }}
+                  disabled={saving}
+                  onClick={() => removeMember(m.user._id || m.user)}
+                >
+                  Remove
+                </button>
+              )}
+            </span>
           </div>
         ))}
 
@@ -60,11 +89,11 @@ export default function MembersModal({ project, isAdmin, onClose, onUpdated }) {
             <div className="form-row">
               <div className="form-group autocomplete-wrapper" style={{ flex: 2 }}>
                 <label>Add member</label>
-                <input value={query} onChange={(e) => search(e.target.value)} placeholder="Search users…" />
+                <input value={query} onChange={(e) => search(e.target.value)} placeholder="Colleague name, or a full email" />
                 {results.length > 0 && (
                   <div className="autocomplete-list">
                     {results.map((u) => (
-                      <div key={u._id} className="autocomplete-item" onClick={() => addMember(u)}>
+                      <div key={u._id} className="autocomplete-item" {...clickable(() => addMember(u))}>
                         {u.name}
                       </div>
                     ))}

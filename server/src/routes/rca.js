@@ -6,7 +6,10 @@ const Project = require('../models/Project');
 const { requireAuth } = require('../middleware/auth');
 const { emitNotification } = require('../events');
 const { logActivity } = require('../utils/activity');
-const { canEditTask } = require('../utils/permissions');
+const { isValidId, canEditTask } = require('../utils/permissions');
+const { canViewRca, canAccessRca } = require('../utils/rcaAccess');
+const { checkAttachments } = require('../utils/attachments');
+const User = require('../models/User');
 
 const router = express.Router();
 
@@ -27,8 +30,9 @@ function computeRcaStatus(rca) {
     (revId) => decisionsByReviewer.get(revId) === 'rejected'
   );
 
+  // A rejection sends the report back to its owner to revise.
   if (hasReject) {
-    return 'submitted';
+    return 'draft';
   }
 
   const allApproved =
@@ -41,6 +45,51 @@ function computeRcaStatus(rca) {
     return 'reviewed';
   }
   return 'submitted';
+}
+
+// Rows written before rejections returned to draft are still marked "submitted".
+function normaliseRejected(rca) {
+  if (rca.status === 'submitted' && computeRcaStatus(rca) === 'draft') {
+    rca.status = 'draft';
+  }
+}
+
+// A list of existing user ids without duplicates, or null if any entry is bad.
+async function checkReviewers(reviewers) {
+  if (!Array.isArray(reviewers) || !reviewers.every((r) => isValidId(r))) return null;
+  const unique = [...new Set(reviewers.map(String))];
+  const found = await User.countDocuments({ _id: { $in: unique } });
+  return found === unique.length ? unique : null;
+}
+
+async function submitForReview(rca, actor) {
+  const resubmission = rca.reviews.length > 0;
+  // Keep the earlier round in the history before clearing it.
+  const previousReviews = rca.reviews.map((r) => ({
+    reviewer: r.reviewer,
+    decision: r.decision,
+    comment: r.comment,
+  }));
+  rca.reviews = [];
+  rca.status = 'submitted';
+  await rca.save();
+
+  await logActivity({
+    entityType: 'rca',
+    entityId: rca._id,
+    actor,
+    action: 'RCA_SUBMITTED',
+    payload: { status: rca.status, previousReviews },
+  });
+
+  for (const reviewerId of rca.reviewers) {
+    emitNotification(
+      reviewerId,
+      'rca_submitted',
+      `RCA "${rca.title}" has been ${resubmission ? 'resubmitted' : 'submitted'} for review`,
+      rca._id.toString()
+    );
+  }
 }
 
 //  list RCA reports (scoped to the user's accessible projects)
@@ -77,6 +126,7 @@ router.get('/', requireAuth, async (req, res) => {
 router.get('/:id', requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
+    if (!isValidId(id)) return res.status(404).json({ message: 'RCA not found' });
 
     const rca = await Rca.findById(id)
       .populate('owner', 'name email')
@@ -89,17 +139,11 @@ router.get('/:id', requireAuth, async (req, res) => {
       return res.status(404).json({ message: 'RCA not found' });
     }
 
-    const taskDoc = await Task.findById(rca.task._id || rca.task);
-    const taskProject = taskDoc ? await Project.findById(taskDoc.project) : null;
-
-    const isOwner = rca.owner._id.toString() === req.user.userId;
-    const isReviewer = rca.reviewers.some((r) => r._id.toString() === req.user.userId);
-    const hasProjectAccess = taskProject && canEditTask(taskProject, req.user);
-
-    if (!isOwner && !isReviewer && !hasProjectAccess) {
+    if (!(await canViewRca(rca, req.user))) {
       return res.status(403).json({ message: 'Not allowed to view this RCA' });
     }
 
+    normaliseRejected(rca);
     res.json(rca);
   } catch (err) {
     console.error('Get RCA error:', err);
@@ -111,9 +155,9 @@ router.get('/:id', requireAuth, async (req, res) => {
 router.post('/', requireAuth, async (req, res) => {
   try {
     const userId = req.user.userId;
-    const { task,title,timeline,contributingFactors,correctiveActions,preventiveMeasures, reviewers } = req.body;
+    const { task,title,timeline,contributingFactors,correctiveActions,preventiveMeasures, reviewers, submit } = req.body;
 
-    if (!title || !task) {
+    if (!title || !task || !isValidId(task)) {
       return res.status(400).json({ message: 'Title and task are required' });
     }
 
@@ -127,6 +171,14 @@ router.post('/', requireAuth, async (req, res) => {
       return res.status(403).json({ message: 'Not allowed to open an RCA for this task' });
     }
 
+    const reviewerIds = await checkReviewers(reviewers || []);
+    if (!reviewerIds) {
+      return res.status(400).json({ message: 'Invalid reviewers' });
+    }
+    if (submit === true && reviewerIds.length === 0) {
+      return res.status(400).json({ message: 'Cannot submit RCA without reviewers' });
+    }
+
     const rca = await Rca.create({
       task,
       title,
@@ -136,7 +188,7 @@ router.post('/', requireAuth, async (req, res) => {
       preventiveMeasures: preventiveMeasures || '',
       status: 'draft',
       owner: userId,
-      reviewers: reviewers || [],
+      reviewers: reviewerIds,
       reviews: [],
       comments: [],
       attachments: []
@@ -153,7 +205,9 @@ router.post('/', requireAuth, async (req, res) => {
   },
 });
 
-return res.status(201).json(rca);
+    if (submit === true) await submitForReview(rca, userId);
+
+    return res.status(201).json(rca);
 
 
   } catch (err) {
@@ -166,11 +220,10 @@ return res.status(201).json(rca);
 router.put('/:id', requireAuth, async (req, res) => {
   try {
     const userId = req.user.userId;
-    const userRole = req.user.role;
     const { id } = req.params;
     const { title,timeline,contributingFactors,correctiveActions,preventiveMeasures, reviewers,submit,reviewDecision,attachments } = req.body;
 
-    const rca = await Rca.findById(id);
+    const rca = isValidId(id) ? await Rca.findById(id) : null;
 
     if (!rca) {
       return res.status(404).json({ message: 'RCA not found' });
@@ -179,47 +232,17 @@ router.put('/:id', requireAuth, async (req, res) => {
     const isOwner = rca.owner.toString() === userId;
     const isReviewer = rca.reviewers.some((r) => r.toString() === userId);
 
-     if (isOwner && rca.status === 'draft') {
-      if (title !== undefined) rca.title = title;
-      if (timeline !== undefined) rca.timeline = timeline;
-      if (contributingFactors !== undefined) rca.contributingFactors = contributingFactors;
-      if (correctiveActions !== undefined) rca.correctiveActions = correctiveActions;
-      if (preventiveMeasures !== undefined) rca.preventiveMeasures = preventiveMeasures;
-      if (Array.isArray(reviewers)) rca.reviewers = reviewers;
-      if (Array.isArray(attachments)) rca.attachments = attachments;
+    // Reject unauthorised callers before touching or returning anything.
+    if (!isOwner && !(isReviewer && reviewDecision)) {
+      return res.status(403).json({ message: 'Not allowed to update this RCA' });
     }
 
-    if (isOwner && submit === true && rca.status === 'draft') {
-      if (!rca.reviewers || rca.reviewers.length === 0) {
-    return res.status(400).json({
-      message: 'Cannot submit RCA without reviewers',
-    });
-  }
-      rca.status = 'submitted';
-      await rca.save();
+    normaliseRejected(rca);
 
-      await logActivity({
-    entityType: 'rca',
-    entityId: rca._id,
-    actor: req.user.userId,
-    action: 'RCA_SUBMITTED',
-    payload: {
-      status: rca.status,
-    },
-  });
-
-      for (const reviewerId of rca.reviewers) {
-        emitNotification(
-          reviewerId,
-          'rca_submitted',
-          `RCA "${rca.title}" has been submitted for review`,
-          rca._id.toString()
-        );
+    if (reviewDecision && isReviewer) {
+      if (rca.status !== 'submitted') {
+        return res.status(409).json({ message: 'This RCA is not awaiting review' });
       }
-
-      return res.json(rca);
-    }
-    if (reviewDecision && isReviewer && rca.status === 'submitted') {
       const { decision, comment } = reviewDecision;
 
       if (!decision || !comment) {
@@ -234,24 +257,27 @@ router.put('/:id', requireAuth, async (req, res) => {
       }
 
       const existingIndex = rca.reviews.findIndex(
-    (rev) => rev.reviewer.toString() === userId
-  );
+        (rev) => rev.reviewer.toString() === userId
+      );
 
-       if (existingIndex >= 0) {
-    // Update previous decision
-    rca.reviews[existingIndex].decision = decision;
-    rca.reviews[existingIndex].comment = comment;
-    rca.reviews[existingIndex].decidedAt = new Date();
-  } else {
-    rca.reviews.push({
-      reviewer: userId,
-      decision,
-      comment,
-      decidedAt: new Date(),
-    });
-  }
+      if (existingIndex >= 0) {
+        // Update previous decision
+        rca.reviews[existingIndex].decision = decision;
+        rca.reviews[existingIndex].comment = comment;
+        rca.reviews[existingIndex].decidedAt = new Date();
+      } else {
+        rca.reviews.push({ reviewer: userId, decision, comment, decidedAt: new Date() });
+      }
       rca.status = computeRcaStatus(rca);
-       await rca.save();
+      await rca.save();
+
+      await logActivity({
+        entityType: 'rca',
+        entityId: rca._id,
+        actor: userId,
+        action: 'RCA_REVIEWED',
+        payload: { decision, comment, statusAfter: rca.status },
+      });
 
       emitNotification(
         rca.owner,
@@ -263,17 +289,44 @@ router.put('/:id', requireAuth, async (req, res) => {
       return res.json(rca);
     }
 
+    // Everything below is the owner editing or submitting a draft.
+    if (rca.status !== 'draft') {
+      return res.status(409).json({ message: 'Only a draft RCA can be edited' });
+    }
+
+    if (title !== undefined) rca.title = title;
+    if (timeline !== undefined) rca.timeline = timeline;
+    if (contributingFactors !== undefined) rca.contributingFactors = contributingFactors;
+    if (correctiveActions !== undefined) rca.correctiveActions = correctiveActions;
+    if (preventiveMeasures !== undefined) rca.preventiveMeasures = preventiveMeasures;
+    if (reviewers !== undefined) {
+      const reviewerIds = await checkReviewers(reviewers);
+      if (!reviewerIds) return res.status(400).json({ message: 'Invalid reviewers' });
+      rca.reviewers = reviewerIds;
+    }
+    if (attachments !== undefined) {
+      const files = await checkAttachments(attachments, rca.attachments, userId);
+      if (!files) return res.status(400).json({ message: 'Invalid attachment' });
+      rca.attachments = files;
+    }
+
+    if (submit === true) {
+      if (!rca.reviewers || rca.reviewers.length === 0) {
+        return res.status(400).json({ message: 'Cannot submit RCA without reviewers' });
+      }
+      await submitForReview(rca, userId);
+      return res.json(rca);
+    }
+
     await rca.save();
 
     await logActivity({
-  entityType: 'rca',
-  entityId: rca._id,
-  actor: req.user.userId,
-  action: 'RCA_UPDATED',
-  payload: {
-    statusAfter: rca.status,
-  },
-});
+      entityType: 'rca',
+      entityId: rca._id,
+      actor: userId,
+      action: 'RCA_UPDATED',
+      payload: { statusAfter: rca.status },
+    });
 
     res.json(rca);
   } catch (err) {
@@ -293,12 +346,14 @@ router.post('/:id/override', requireAuth, async (req, res) => {
       return res.status(403).json({ message: 'Admin override not allowed for this user' });
     }
 
-    const rca = await Rca.findById(id);
+    const rca = isValidId(id) ? await Rca.findById(id) : null;
     if (!rca) {
       return res.status(404).json({ message: 'RCA not found' });
     }
     if (Array.isArray(newReviewers)) {
-      rca.reviewers = newReviewers;
+      const reviewerIds = await checkReviewers(newReviewers);
+      if (!reviewerIds) return res.status(400).json({ message: 'Invalid reviewers' });
+      rca.reviewers = reviewerIds;
       rca.reviews = []; 
       rca.status = 'submitted'; 
     }
@@ -352,19 +407,12 @@ router.post('/:id/comments', requireAuth, async (req, res) => {
       return res.status(400).json({ message: 'Comment body is required' });
     }
 
-    const rca = await Rca.findById(id);
+    const rca = isValidId(id) ? await Rca.findById(id) : null;
     if (!rca) {
       return res.status(404).json({ message: 'RCA not found' });
     }
 
-    const taskDoc = await Task.findById(rca.task);
-    const taskProject = taskDoc ? await Project.findById(taskDoc.project) : null;
-
-    const isOwner = rca.owner.toString() === req.user.userId;
-    const isReviewer = rca.reviewers.some((r) => r.toString() === req.user.userId);
-    const hasProjectAccess = taskProject && canEditTask(taskProject, req.user);
-
-    if (!isOwner && !isReviewer && !hasProjectAccess) {
+    if (!(await canAccessRca(rca, req.user))) {
       return res.status(403).json({ message: 'Not allowed to comment on this RCA' });
     }
 

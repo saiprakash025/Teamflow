@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { clickable } from '../utils/clickable';
 import { uploadsApi } from '../api/endpoints';
 import { useToast } from '../context/ToastContext';
 
-export default function AttachmentUploader({ attachments, onChange }) {
+export default function AttachmentUploader({ attachments, onChange, canEdit = true }) {
+  const inputRef = useRef(null);
   const { showToast } = useToast();
   const [dragging, setDragging] = useState(false);
   const [progress, setProgress] = useState(null);
@@ -17,9 +19,23 @@ export default function AttachmentUploader({ attachments, onChange }) {
       onChange([...(attachments || []), { url: res.data.url, name: res.data.filename }]);
       showToast('File uploaded', 'success');
     } catch (err) {
-      showToast('Upload failed', 'error');
+      showToast(err.response?.data?.message || 'Upload failed', 'error');
     } finally {
       setProgress(null);
+    }
+  }
+
+  async function download(attachment) {
+    try {
+      const res = await uploadsApi.download(attachment.url);
+      const url = window.URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = attachment.name;
+      a.click();
+      window.URL.revokeObjectURL(url);
+    } catch {
+      showToast('Unable to download file', 'error');
     }
   }
 
@@ -31,28 +47,34 @@ export default function AttachmentUploader({ attachments, onChange }) {
 
   return (
     <div>
-      <div
-        className={`dropzone ${dragging ? 'dragging' : ''}`}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          handleFiles(e.dataTransfer.files);
-        }}
-        onClick={() => document.getElementById('attachment-input').click()}
-      >
-        Drag a file here, or click to browse
-        <input
-          id="attachment-input"
-          type="file"
-          style={{ display: 'none' }}
-          onChange={(e) => handleFiles(e.target.files)}
-        />
-      </div>
+      {canEdit && (
+        <div
+          className={`dropzone ${dragging ? 'dragging' : ''}`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            handleFiles(e.dataTransfer.files);
+          }}
+          {...clickable(() => inputRef.current.click())}
+        >
+          Drag a file here, or click to browse
+          <input
+            ref={inputRef}
+            type="file"
+            style={{ display: 'none' }}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => handleFiles(e.target.files)}
+          />
+        </div>
+      )}
+      {!canEdit && (!attachments || attachments.length === 0) && (
+        <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No attachments.</div>
+      )}
 
       {progress !== null && (
         <div className="progress-bar">
@@ -64,12 +86,14 @@ export default function AttachmentUploader({ attachments, onChange }) {
         <div key={i} className="attachment-row">
           <span>{a.name}</span>
           <span>
-            <a href={`${import.meta.env.VITE_API_URL?.replace('/api', '') || 'http://localhost:5000'}${a.url}`} target="_blank" rel="noreferrer" className="btn btn-sm">
+            <button className="btn btn-sm" onClick={() => download(a)}>
               Download
-            </a>
-            <button className="btn btn-sm btn-danger" style={{ marginLeft: 6 }} onClick={() => removeAttachment(i)}>
-              Delete
             </button>
+            {canEdit && (
+              <button className="btn btn-sm btn-danger" style={{ marginLeft: 6 }} onClick={() => removeAttachment(i)}>
+                Delete
+              </button>
+            )}
           </span>
         </div>
       ))}

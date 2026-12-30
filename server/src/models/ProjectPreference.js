@@ -23,6 +23,8 @@ const projectPreferenceSchema = new mongoose.Schema(
       enum: ['light', 'dark'],
       default: 'light',
     },
+    // False means the theme is only the schema default and must not be applied.
+    themeSet: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

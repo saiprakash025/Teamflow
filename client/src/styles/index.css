@@ -344,3 +344,6 @@ table.task-table tr:hover td { background: var(--surface-alt); cursor: pointer; 
   table.task-table th:nth-child(4), table.task-table td:nth-child(4) { display: none; }
   .stat-cards { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* Keyboard-accessible controls that look like plain table text */
+.th-button, .row-button { background: none; border: none; padding: 0; color: inherit; font: inherit; text-transform: inherit; text-align: left; }

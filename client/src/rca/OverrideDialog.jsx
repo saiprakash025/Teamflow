@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { clickable } from '../utils/clickable';
 import { usersApi } from '../api/endpoints';
 
 export default function OverrideDialog({ onClose, onSubmit }) {
@@ -70,7 +71,7 @@ export default function OverrideDialog({ onClose, onSubmit }) {
             {results.length > 0 && (
               <div className="autocomplete-list">
                 {results.map((u) => (
-                  <div key={u._id} className="autocomplete-item" onClick={() => addReviewer(u)}>
+                  <div key={u._id} className="autocomplete-item" {...clickable(() => addReviewer(u))}>
                     {u.name}
                   </div>
                 ))}

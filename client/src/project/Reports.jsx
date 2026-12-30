@@ -41,7 +41,7 @@ export default function Reports({ projectId }) {
   if (!summary) return <LoadingSkeleton lines={6} />;
 
   const velocityRows = summary.velocityLast8Weeks.map((w) => ({
-    label: `Wk ${w.isoWeek}`,
+    label: `${w.isoYear} W${w.isoWeek}`,
     completedCount: w.completedCount,
   }));
 
@@ -58,7 +58,7 @@ export default function Reports({ projectId }) {
         </div>
         <div className="stat-card card">
           <div className="stat-value">{summary.overdueTaskCount}</div>
-          <div className="stat-label">Overdue / Blocked</div>
+          <div className="stat-label">Overdue</div>
         </div>
         <div className="stat-card card">
           <div className="stat-value">

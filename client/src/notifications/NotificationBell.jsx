@@ -4,12 +4,16 @@ import NotificationPanel from './NotificationPanel';
 
 export default function NotificationBell() {
   const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
 
   const load = useCallback(() => {
     notificationsApi
       .list()
-      .then((res) => setNotifications(res.data))
+            .then((res) => {
+        setNotifications(res.data);
+        setUnreadCount(Number(res.headers['x-unread-count']) || 0);
+      })
       .catch(() => {});
   }, []);
 
@@ -19,16 +23,16 @@ export default function NotificationBell() {
     return () => clearInterval(interval);
   }, [load]);
 
-  const unreadCount = notifications.filter((n) => !n.isRead).length;
-
   async function markRead(id) {
+    const wasUnread = notifications.some((n) => n._id === id && !n.isRead);
     await notificationsApi.markRead(id);
+    if (wasUnread) setUnreadCount((c) => Math.max(0, c - 1));
     setNotifications((prev) => prev.map((n) => (n._id === id ? { ...n, isRead: true } : n)));
   }
 
   async function markAllRead() {
-    const unread = notifications.filter((n) => !n.isRead);
-    await Promise.all(unread.map((n) => notificationsApi.markRead(n._id)));
+    await notificationsApi.markAllRead();
+    setUnreadCount(0);
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
   }
 

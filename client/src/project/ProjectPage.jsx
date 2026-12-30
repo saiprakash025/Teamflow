@@ -63,7 +63,7 @@ export default function ProjectPage() {
       .get(projectId)
       .then((res) => {
         setBoardView(res.data.viewPreference);
-        setTheme(res.data.theme);
+        if (res.data.theme) setTheme(res.data.theme);
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -79,8 +79,11 @@ export default function ProjectPage() {
   }
 
   async function handleCreateTask(data) {
-    await tasksApi.create({ ...data, project: projectId });
+    const res = await tasksApi.create({ ...data, project: projectId });
     showToast('Task created', 'success');
+    if (res.data.warning) {
+      showToast(`Heads up: the assignee now has ${res.data.warning.openTaskCount} open tasks.`, 'info');
+    }
     setShowCreateTask(false);
     setRefreshKey((k) => k + 1);
   }
@@ -166,7 +169,6 @@ export default function ProjectPage() {
         <TaskDrawer
           taskId={selectedTaskId}
           projectId={projectId}
-          canEdit={canEdit}
           onClose={() => setSelectedTaskId(null)}
           onChanged={() => setRefreshKey((k) => k + 1)}
         />
@@ -184,7 +186,7 @@ export default function ProjectPage() {
       {showMembers && (
         <MembersModal
           project={project}
-          isAdmin={role === 'owner' || role === 'admin'}
+          isAdmin={role === 'owner' || role === 'admin' || user.role === 'admin'}
           onClose={() => setShowMembers(false)}
           onUpdated={() => {
             loadProject();
@@ -195,7 +197,7 @@ export default function ProjectPage() {
       <ConfirmDialog
         open={confirmDeleteProject}
         title="Delete project"
-        message="This will permanently delete the project. This can't be undone."
+        message="This will permanently delete the project with its tasks and RCAs. This can't be undone."
         confirmLabel="Delete"
         danger
         onConfirm={handleDeleteProject}

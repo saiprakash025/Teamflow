@@ -33,7 +33,7 @@ the UI.
 - Node.js + Express (monolithic REST API)
 - MongoDB + Mongoose
 - JWT authentication (`jsonwebtoken`) + `bcryptjs` for password hashing
-- Multer for local-disk file uploads (attachments)
+- Multer for uploads, stored in MongoDB GridFS (attachments)
 - Node's built-in `EventEmitter` as an in-process event bus for notifications
 
 ## Features Implemented
@@ -52,12 +52,12 @@ the UI.
   `ProjectTaskLink` without being duplicated
 - **Comments**: threaded (self-referencing `parentComment`) on both tasks and RCAs, with
   `@mention` autocomplete that triggers a notification
-- **Attachments**: drag-and-drop upload with progress, backed by a local-disk Multer endpoint
+- **Attachments**: drag-and-drop upload with progress, stored in MongoDB; downloads require access to the task or RCA
 - **Assignee overload warning**: non-blocking warning surfaced on task creation if the
   assignee already has more than 8 open tasks
 - **RCA workflow**: four fixed sections (timeline, contributing factors, corrective actions,
   preventive measures), draft → submit → multi-reviewer approval, mandatory comment on every
-  review decision, a single rejection keeps it open, admin override (reassign reviewer or
+  review decision, a single rejection returns it to draft for revision, admin override (reassign reviewer or
   force-close) logged as a distinct activity action
 - **Notifications**: single event pipeline (in-app bell + email-log stub) covering assignment,
   status change, RCA submission, and review decisions; deduplicated on
@@ -113,7 +113,7 @@ TeamFlow/
 cd server
 cp .env.example .env      # fill in MONGO_URI and JWT_SECRET
 npm install
-npm run seed               # optional: creates test users, see below
+npm run seed               # optional: needs SEED_PASSWORD, see below
 npm run dev                # http://localhost:5000
 
 # client (separate terminal)
@@ -125,12 +125,23 @@ npm run dev                # http://localhost:5173
 
 ### Test accounts (after `npm run seed`)
 
-| Email | Password | Role |
-|---|---|---|
-| sai@test.com | password123 | member (make this your main test account) | 
-| rahul@test.com | password123 | member |
-| priya@test.com | password123 | viewer |
-| admin@test.com | password123 | global admin (use this to test RCA override) | 
+No password is published. Set `SEED_PASSWORD` in `server/.env` before seeding. The admin
+account is created only if `SEED_ADMIN_PASSWORD` (12+ characters) is also set.
+
+| Email | Role |
+|---|---|
+| sai@test.com | member |
+| rahul@test.com | member |
+| priya@test.com | member (add as a project viewer to try view-only access) |
+| admin@test.com | global admin |
+
+### Tests
+
+```bash
+cd server
+TEST_MONGO_URI=mongodb://127.0.0.1:27017/teamflow_test npm test   # this database is wiped
+npm run check-data   # reports old seed passwords and suspicious task links
+```
 
 ## Environment Variables
 
@@ -140,7 +151,9 @@ npm run dev                # http://localhost:5173
 | `MONGO_URI` | MongoDB Atlas (or local) connection string — include a database name in the path |
 | `PORT` | API port (default 5000) |
 | `JWT_SECRET` | Signing secret for access tokens |
-| `JWT_REFRESH_SECRET` | Reserved for a future refresh-token flow — **not currently used** (see Limitations) |
+| `JWT_EXPIRES_IN` | Access token lifetime (default `8h`) |
+| `TRUST_PROXY` | Reverse-proxy hops in front of the API (default 1 on Render, else 0) |
+| `SEED_PASSWORD`, `SEED_ADMIN_PASSWORD` | Used only by `npm run seed` |
 | `CLIENT_URL` | Allowed CORS origin, e.g. `http://localhost:5173` |
 | `SMTP_HOST` | Reserved for real email delivery — **not currently used**; email is a console-log stub (see Limitations) |
 
@@ -164,15 +177,13 @@ npm run dev                # http://localhost:5173
 
 ## Known Limitations
 
-- **No refresh-token flow.** Access tokens expire after 15 minutes; the frontend logs the
-  user out on a 401 rather than silently refreshing. `JWT_REFRESH_SECRET` is reserved for
-  this but not wired up yet.
+- **No refresh-token flow.** Access tokens last 8 hours by default, then the user logs in
+  again.
 - **Notifications are polled** (every 30s) from the frontend, not pushed via WebSockets/
   Socket.IO — acceptable at this scale, but not truly real-time.
-- **File storage is local disk**, served statically by Express. This does not survive a
-  redeploy on ephemeral hosting and does not scale across multiple server instances —
-  production would swap this for S3/Cloudinary with the URL stored in Mongo (interface is
-  already isolated to one route, so the swap is contained).
+- **Attachments are stored in MongoDB (GridFS)** and count against the database quota.
+  Move to object storage if volume grows.
+- **Rate limits are kept in memory**, so they reset on restart and are per instance.
 - **Email is a stub** (`console.log`), not a real SMTP/provider send.
 - **Calendar is month-view only**; no week view.
 - **RCA/comment text fields are plain `<textarea>`**, not a rich-text editor.
