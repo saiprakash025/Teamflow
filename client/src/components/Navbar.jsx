@@ -1,4 +1,5 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useMatch, useNavigate } from 'react-router-dom';
+import { preferencesApi } from '../api/endpoints';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import NotificationBell from '../notifications/NotificationBell';
@@ -7,6 +8,15 @@ export default function Navbar() {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
+  const projectId = useMatch('/projects/:id')?.params.id;
+
+  function changeTheme() {
+    toggleTheme();
+    if (projectId) {
+      // Remember the choice for this project; failing to save is not fatal.
+      preferencesApi.set(projectId, { theme: theme === 'light' ? 'dark' : 'light' }).catch(() => {});
+    }
+  }
 
   if (!user) return null;
 
@@ -18,7 +28,7 @@ export default function Navbar() {
         </Link>
       </div>
       <div className="navbar-right">
-        <button className="btn-icon" title="Toggle theme" onClick={toggleTheme}>
+        <button className="btn-icon" title="Toggle theme" onClick={changeTheme}>
           {theme === 'light' ? '🌙' : '☀️'}
         </button>
         <NotificationBell />

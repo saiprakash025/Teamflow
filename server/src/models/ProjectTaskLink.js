@@ -19,6 +19,9 @@ const projectTaskLinkSchema = new mongoose.Schema(
   }
 );
 
+projectTaskLinkSchema.index({ project: 1 });
+projectTaskLinkSchema.index({ task: 1 });
+
 const ProjectTaskLink = mongoose.model('ProjectTaskLink', projectTaskLinkSchema);
 
 module.exports = ProjectTaskLink;

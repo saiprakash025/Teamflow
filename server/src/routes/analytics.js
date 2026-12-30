@@ -4,15 +4,24 @@ const { requireAuth } = require('../middleware/auth');
 const Project = require('../models/Project');
 const Task = require('../models/Task');
 const Rca = require('../models/Rca');
+const ProjectTaskLink = require('../models/ProjectTaskLink');
+const { getAccessibleProjectIds } = require('../utils/permissions');
 
 const router = express.Router();
 
-// Helper: ids of projects the current user owns or belongs to
-async function getAccessibleProjectIds(userId) {
-  const projects = await Project.find({
-    $or: [{ owner: userId }, { 'members.user': userId }],
-  }).select('_id');
-  return projects.map((p) => p._id);
+// Due dates are calendar days stored as UTC midnight. A task is overdue once the
+// caller's own "today" (?today=YYYY-MM-DD) is later than that day.
+function startOfToday(today) {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(today || '') ? today : new Date().toISOString().slice(0, 10);
+  const date = new Date(`${day}T00:00:00.000Z`);
+  return Number.isNaN(date.getTime()) ? new Date(new Date().setUTCHours(0, 0, 0, 0)) : date;
+}
+
+// Quote for CSV, and stop spreadsheets reading a cell as a formula.
+function csvCell(value) {
+  let text = String(value);
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
 }
 
 // summary / dashboard
@@ -28,17 +37,18 @@ router.get('/summary', requireAuth, async (req, res) => {
       if (!accessibleIdStrings.includes(project)) {
         return res.status(403).json({ message: 'Not allowed to view analytics for this project' });
       }
-      projectIds = [project];
+      // Keep the ObjectId: aggregate() does not convert strings.
+      projectIds = projectIds.filter((id) => id.toString() === project);
     }
+
+    const taskIds = await Task.find({ project: { $in: projectIds } }).distinct('_id');
 
     const [
       projectCount,
       totalTasks,
       completedTasks,
       overdueTaskCount,
-      rcaDraft,
-      rcaSubmitted,
-      rcaReviewed,
+      rcaAgg,
       workloadAgg,
       velocityAgg,
     ] = await Promise.all([
@@ -53,12 +63,13 @@ router.get('/summary', requireAuth, async (req, res) => {
       Task.countDocuments({
         project: { $in: projectIds },
         status: { $ne: 'done' },
-        dueDate: { $lt: new Date() },
+        dueDate: { $lt: startOfToday(req.query.today) },
       }),
 
-      Rca.countDocuments({ task: { $in: await Task.find({ project: { $in: projectIds } }).distinct('_id') }, status: 'draft' }),
-      Rca.countDocuments({ task: { $in: await Task.find({ project: { $in: projectIds } }).distinct('_id') }, status: 'submitted' }),
-      Rca.countDocuments({ task: { $in: await Task.find({ project: { $in: projectIds } }).distinct('_id') }, status: 'reviewed' }),
+      Rca.aggregate([
+        { $match: { task: { $in: taskIds } } },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ]),
 
       // workload per assignee: open (not done) task count, grouped by assignee
       Task.aggregate([
@@ -87,20 +98,16 @@ router.get('/summary', requireAuth, async (req, res) => {
 
       // velocity: tasks completed per week over the last 8 weeks
       Task.aggregate([
-        {
-          $match: {
-            project: { $in: projectIds },
-            status: 'done',
-            updatedAt: { $gte: new Date(Date.now() - 8 * 7 * 24 * 60 * 60 * 1000) },
-          },
-        },
+        { $match: { project: { $in: projectIds }, status: 'done' } },
+        { $addFields: { finishedAt: { $ifNull: ['$completedAt', '$updatedAt'] } } },
+        { $match: { finishedAt: { $gte: new Date(Date.now() - 8 * 7 * 24 * 60 * 60 * 1000) } } },
         {
           $group: {
-            _id: { $isoWeek: '$updatedAt' },
+            _id: { year: { $isoWeekYear: '$finishedAt' }, week: { $isoWeek: '$finishedAt' } },
             completedCount: { $sum: 1 },
           },
         },
-        { $sort: { _id: 1 } },
+        { $sort: { '_id.year': 1, '_id.week': 1 } },
       ]),
     ]);
 
@@ -124,13 +131,15 @@ router.get('/summary', requireAuth, async (req, res) => {
       overdueSharePercent: overdueShare,
       workloadByAssignee: workloadAgg,
       velocityLast8Weeks: velocityAgg.map((w) => ({
-        isoWeek: w._id,
+        isoYear: w._id.year,
+        isoWeek: w._id.week,
         completedCount: w.completedCount,
       })),
       rcaByStatus: {
-        draft: rcaDraft,
-        submitted: rcaSubmitted,
-        reviewed: rcaReviewed,
+        draft: 0,
+        submitted: 0,
+        reviewed: 0,
+        ...Object.fromEntries(rcaAgg.map((r) => [r._id, r.count])),
       },
     });
   } catch (err) {
@@ -143,25 +152,35 @@ router.get('/summary', requireAuth, async (req, res) => {
 router.get('/export', requireAuth, async (req, res) => {
   try {
     const userId = req.user.userId;
-    const { project, status, assignee } = req.query;
+    const { project, status, assignee, priority, search, assignedToMe, openOnly } = req.query;
 
     const projectIds = await getAccessibleProjectIds(userId);
     const accessibleIdStrings = projectIds.map((id) => id.toString());
 
-    const filter = { project: { $in: projectIds } };
+    const conditions = [{ project: { $in: projectIds } }];
 
     if (project) {
       if (!accessibleIdStrings.includes(project)) {
         return res.status(403).json({ message: 'Not allowed to export this project' });
       }
-      filter.project = project;
+      // Same set of tasks as the project's board, including linked ones.
+      const linked = await ProjectTaskLink.find({ project }).distinct('task');
+      conditions[0] = { $or: [{ project }, { _id: { $in: linked } }] };
     }
-    if (status) filter.status = status;
-    if (assignee) filter.assignee = assignee;
+    if (status) conditions.push({ status: String(status) });
+    if (assignee) conditions.push({ assignee: String(assignee) });
+    if (priority) conditions.push({ priority: String(priority) });
+    if (assignedToMe === 'true') conditions.push({ assignee: userId });
+    if (openOnly === 'true') conditions.push({ status: { $ne: 'done' } });
 
-    const tasks = await Task.find(filter)
+    let tasks = await Task.find({ $and: conditions })
       .populate('project', 'name')
       .populate('assignee', 'name email');
+
+    if (typeof search === 'string' && search.trim()) {
+      const needle = search.toLowerCase();
+      tasks = tasks.filter((t) => t.title.toLowerCase().includes(needle));
+    }
 
     const header = 'Project,Task,Status,Priority,Assignee,DueDate\n';
 
@@ -172,7 +191,7 @@ router.get('/export', requireAuth, async (req, res) => {
         const dueDate = t.dueDate ? t.dueDate.toISOString() : '';
 
         return [projectName, t.title, t.status, t.priority, assigneeName, dueDate]
-          .map((field) => `"${String(field).replace(/"/g, '""')}"`)
+          .map(csvCell)
           .join(',');
       })
       .join('\n');

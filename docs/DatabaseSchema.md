@@ -33,6 +33,7 @@ schema-of-record referenced by the ERD in the design document.
 | project | ObjectId → Project | required |
 | viewPreference | String | enum: `kanban`, `list`, `calendar` |
 | theme | String | enum: `light`, `dark` |
+| themeSet | Boolean | true once the user has chosen a theme for this project |
 | — | | **unique compound index** on `(user, project)` — one row per user per project |
 
 ### Task
@@ -43,7 +44,8 @@ schema-of-record referenced by the ERD in the design document.
 | status | String | enum: `todo`, `in_progress`, `done` |
 | priority | String | enum: `low`, `medium`, `high` |
 | assignee | ObjectId → User | |
-| dueDate | Date | |
+| dueDate | Date | calendar day, stored as UTC midnight |
+| completedAt | Date | set when status becomes `done` |
 | project | ObjectId → Project | required — the task's "home" project |
 | parent | ObjectId → Task | **self-reference**, optional — used for subtasks |
 | blockedBy | [ObjectId → Task] | tasks that must be Done before this one can be |
@@ -140,3 +142,10 @@ each one is always read and written in the context of its single parent (a proje
 members, a task's comments, an RCA's reviews), never queried independently across parents,
 so embedding avoids a join for the common case at the cost of not being able to cheaply
 query "all comments by user X across every task" — a query TeamFlow doesn't need.
+
+### Upload
+| Field | Type | Notes |
+|---|---|---|
+| filename | String | required, **unique**; name of the file in the `attachments` GridFS bucket |
+| originalName | String | required |
+| owner | ObjectId → User | required |

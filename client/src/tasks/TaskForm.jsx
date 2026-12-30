@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { usersApi, tasksApi } from '../api/endpoints';
+import { clickable } from '../utils/clickable';
 
 export default function TaskForm({ projectId, initialTask, onSubmit, onCancel }) {
   const isEdit = !!initialTask;
@@ -47,6 +48,10 @@ export default function TaskForm({ projectId, initialTask, onSubmit, onCancel })
 
     if (!title.trim()) {
       setError('Title is required.');
+      return;
+    }
+    if (assigneeQuery.trim() && !assigneeId) {
+      setError('Pick an assignee from the list, or clear the field.');
       return;
     }
 
@@ -115,11 +120,11 @@ export default function TaskForm({ projectId, initialTask, onSubmit, onCancel })
                 <div
                   key={u._id}
                   className="autocomplete-item"
-                  onClick={() => {
+                  {...clickable(() => {
                     setAssigneeId(u._id);
                     setAssigneeQuery(u.name);
                     setAssigneeResults([]);
-                  }}
+                  })}
                 >
                   {u.name} <span style={{ color: 'var(--text-muted)' }}>({u.email})</span>
                 </div>
@@ -138,11 +143,11 @@ export default function TaskForm({ projectId, initialTask, onSubmit, onCancel })
               <div
                 key={t._id}
                 className="autocomplete-item"
-                onClick={() => {
+                {...clickable(() => {
                   setParentId(t._id);
                   setParentQuery(t.title);
                   setParentResults([]);
-                }}
+                })}
               >
                 {t.title}
               </div>

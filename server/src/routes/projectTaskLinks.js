@@ -4,7 +4,7 @@ const ProjectTaskLink = require('../models/ProjectTaskLink');
 const Project = require('../models/Project');
 const Task = require('../models/Task');
 const { requireAuth } = require('../middleware/auth');
-const { canEditTask } = require('../utils/permissions');
+const { isValidId, canEditTask, canViewProject } = require('../utils/permissions');
 
 const router = express.Router();
 
@@ -12,8 +12,14 @@ const router = express.Router();
 router.get('/', requireAuth, async (req, res) => {
   try {
     const { task } = req.query;
-    if (!task) {
+    if (!isValidId(task)) {
       return res.status(400).json({ message: 'task query param is required' });
+    }
+
+    const taskDoc = await Task.findById(task).select('project');
+    const source = taskDoc ? await Project.findById(taskDoc.project) : null;
+    if (!source || !canViewProject(source, req.user)) {
+      return res.status(403).json({ message: 'Not allowed to view this task' });
     }
 
     const links = await ProjectTaskLink.find({ task }).populate('project', 'name');
@@ -31,7 +37,7 @@ router.post('/', requireAuth, async (req, res) => {
     const user = req.user; // { userId, role }
     const { projectId, taskId } = req.body;
 
-    if (!projectId || !taskId) {
+    if (!isValidId(projectId) || !isValidId(taskId)) {
       return res.status(400).json({ message: 'projectId and taskId are required' });
     }
 
@@ -45,6 +51,13 @@ router.post('/', requireAuth, async (req, res) => {
     // Permission: user must be allowed to edit tasks on this project
     if (!canEditTask(project, user)) {
       return res.status(403).json({ message: 'Not allowed to link tasks for this project' });
+    }
+
+    // Linking exposes the task to the target project, so the caller must also be
+    // allowed to edit it where it lives.
+    const source = await Project.findById(task.project);
+    if (!source || !canEditTask(source, user)) {
+      return res.status(403).json({ message: 'Not allowed to share this task' });
     }
 
     // Avoid duplicate links
@@ -74,8 +87,8 @@ router.delete('/:id', requireAuth, async (req, res) => {
     const user = req.user;
     const { id } = req.params;
 
-    const link = await ProjectTaskLink.findById(id).populate('project');
-    if (!link) {
+    const link = isValidId(id) ? await ProjectTaskLink.findById(id).populate('project') : null;
+    if (!link || !link.project) {
       return res.status(404).json({ message: 'Link not found' });
     }
 

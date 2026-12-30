@@ -2,8 +2,23 @@
 const express = require('express');
 const Project = require('../models/Project');
 const { requireAuth } = require('../middleware/auth');
+const { isValidId, canEditProject } = require('../utils/permissions');
+const { deleteProjectData } = require('../utils/cascade');
 
 const router = express.Router();
+
+// Valid entries only, one per user, with the owner always kept as admin.
+// Returns null when the input is not a usable member list.
+function sanitizeMembers(members, ownerId) {
+  if (!Array.isArray(members) || members.some((m) => !m || !isValidId(m.user))) return null;
+  const byUser = new Map();
+  members.forEach((m) => {
+    const role = ['admin', 'member', 'viewer'].includes(m.role) ? m.role : 'member';
+    byUser.set(String(m.user), role);
+  });
+  byUser.set(String(ownerId), 'admin');
+  return [...byUser].map(([user, role]) => ({ user, role }));
+}
 
 // list projects the user owns or is a member of
 router.get('/', requireAuth, async (req, res) => {
@@ -31,12 +46,9 @@ router.post('/', requireAuth, async (req, res) => {
       return res.status(400).json({ message: 'Project name is required' });
     }
 
-    const memberList = members || [];
-    const ownerAlreadyListed = memberList.some(
-      (m) => m.user && m.user.toString() === userId.toString()
-    );
-    if (!ownerAlreadyListed) {
-      memberList.push({ user: userId, role: 'admin' });
+    const memberList = sanitizeMembers(members || [], userId);
+    if (!memberList) {
+      return res.status(400).json({ message: 'Invalid members' });
     }
 
     const project = await Project.create({
@@ -105,7 +117,11 @@ router.put('/:id', requireAuth, async (req, res) => {
 
     if (name !== undefined) project.name = name;
     if (description !== undefined) project.description = description;
-    if (Array.isArray(members)) project.members = members;
+    if (Array.isArray(members)) {
+      const clean = sanitizeMembers(members, project.owner);
+      if (!clean) return res.status(400).json({ message: 'Invalid members' });
+      project.members = clean;
+    }
     if (viewPreference !== undefined) project.viewPreference = viewPreference;
 
     await project.save();
@@ -134,6 +150,7 @@ router.delete('/:id', requireAuth, async (req, res) => {
       return res.status(403).json({ message: 'Only owner can delete project' });
     }
 
+    await deleteProjectData(project._id);
     await project.deleteOne();
 
     res.json({ message: 'Project deleted' });
@@ -146,33 +163,23 @@ router.delete('/:id', requireAuth, async (req, res) => {
 //  update per-project membership and roles
 router.put('/:id/members', requireAuth, async (req, res) => {
   try {
-    const userId = req.user.userId;
-    const userRole = req.user.role;
     const { id } = req.params;
-    const { members } = req.body; 
+    const { members } = req.body;
 
-    const project = await Project.findById(id);
+    const project = isValidId(id) ? await Project.findById(id) : null;
 
     if (!project) {
       return res.status(404).json({ message: 'Project not found' });
     }
 
-    const isOwner = project.owner.toString() === userId;
-    const isGlobalAdmin = userRole === 'admin';
-
-    if (!isOwner && !isGlobalAdmin) {
-      return res.status(403).json({ message: 'Only owner or admin can update project members' });
+    if (!canEditProject(project, req.user)) {
+      return res.status(403).json({ message: 'Only the owner or a project admin can update members' });
     }
 
-    if (!Array.isArray(members)) {
-      return res.status(400).json({ message: 'Members must be an array' });
+    const sanitizedMembers = sanitizeMembers(members, project.owner);
+    if (!sanitizedMembers) {
+      return res.status(400).json({ message: 'Members must be a list of users' });
     }
-
-    // Basic validation: each entry must have user + valid role
-    const sanitizedMembers = members.map((m) => ({
-      user: m.user,
-      role: ['admin', 'member', 'viewer'].includes(m.role) ? m.role : 'member',
-    }));
 
     project.members = sanitizedMembers;
     await project.save();

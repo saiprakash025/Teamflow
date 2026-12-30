@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { rcaApi } from '../api/endpoints';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { clickable } from '../utils/clickable';
 import LoadingSkeleton from '../components/LoadingSkeleton';
 import EmptyState from '../components/EmptyState';
 import RcaForm from './RcaForm';
@@ -106,7 +107,7 @@ export default function RcaPage({ projectId, canEdit }) {
         {rcas.length === 0 && <EmptyState title="No RCAs yet" subtitle="Open one from a task that needs investigation." />}
 
         {rcas.map((r) => (
-          <div key={r._id} className="card" style={{ padding: 14, marginBottom: 10, cursor: 'pointer' }} onClick={() => setSelectedId(r._id)}>
+          <div key={r._id} className="card" style={{ padding: 14, marginBottom: 10, cursor: 'pointer' }} {...clickable(() => setSelectedId(r._id))}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <strong>{r.title}</strong>
               <span className={`badge badge-${r.status}`}>{r.status}</span>
@@ -179,9 +180,12 @@ export default function RcaPage({ projectId, canEdit }) {
         </div>
       )}
 
-      {detail.status !== 'draft' && (
+      {(detail.status !== 'draft' || detail.reviews.length > 0) && (
         <div className="card" style={{ padding: 16, marginBottom: 16 }}>
           <h4 style={{ marginTop: 0 }}>Reviewer Status</h4>
+          {detail.status === 'draft' && (
+            <p className="disabled-note">Returned for changes. Revise the draft and submit it again.</p>
+          )}
           <ReviewerStatus reviewers={detail.reviewers} reviews={detail.reviews} />
 
           {isReviewer && detail.status === 'submitted' && (
@@ -194,28 +198,20 @@ export default function RcaPage({ projectId, canEdit }) {
 
       <div className="card" style={{ padding: 16, marginBottom: 16 }}>
         <h4 style={{ marginTop: 0 }}>Attachments</h4>
-        {detail.status === 'draft' && isOwner ? (
-          <AttachmentUploader
-            attachments={detail.attachments}
-            onChange={(next) => handleSaveDraft({ attachments: next })}
-          />
-        ) : (
-          <div>
-            {(detail.attachments || []).map((a, i) => (
-              <div key={i} className="attachment-row">
-                <span>{a.name}</span>
-              </div>
-            ))}
-            {(!detail.attachments || detail.attachments.length === 0) && (
-              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No attachments.</div>
-            )}
-          </div>
-        )}
+        <AttachmentUploader
+          attachments={detail.attachments}
+          canEdit={detail.status === 'draft' && isOwner}
+          onChange={(next) => handleSaveDraft({ attachments: next })}
+        />
       </div>
 
       <div className="card" style={{ padding: 16 }}>
         <h4 style={{ marginTop: 0 }}>Comments</h4>
-        <CommentThread comments={detail.comments} onAddComment={addComment} />
+        <CommentThread
+          comments={detail.comments}
+          onAddComment={addComment}
+          readOnly={!canEdit && !isOwner && !isReviewer && !isAdmin}
+        />
       </div>
 
       {showOverride && (

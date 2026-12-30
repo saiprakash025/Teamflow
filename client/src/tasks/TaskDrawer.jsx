@@ -8,13 +8,15 @@ import AttachmentUploader from './AttachmentUploader';
 import DependencySelector from './DependencySelector';
 import SubtaskList from './SubtaskList';
 import CrossProjectLink from './CrossProjectLink';
+import TaskForm from './TaskForm';
 
-export default function TaskDrawer({ taskId, projectId, canEdit, onClose, onChanged }) {
+export default function TaskDrawer({ taskId, projectId, onClose, onChanged }) {
   const { showToast } = useToast();
   const [task, setTask] = useState(null);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [activity, setActivity] = useState(null);
+  const [editing, setEditing] = useState(false);
 
   function load() {
     tasksApi
@@ -27,13 +29,26 @@ export default function TaskDrawer({ taskId, projectId, canEdit, onClose, onChan
       .catch(() => {});
   }
 
-  useEffect(load, [taskId]);
+  useEffect(() => {
+    setEditing(false);
+    load();
+  }, [taskId]);
+
+  // Errors propagate so that the form can show them.
+  async function saveEdit(data) {
+    const res = await tasksApi.update(taskId, data);
+    setTask(res.data);
+    setEditing(false);
+    showToast('Task updated', 'success');
+    onChanged();
+    load();
+  }
 
   async function saveField(patch) {
     setSaving(true);
     try {
       const res = await tasksApi.update(taskId, patch);
-      setTask((prev) => ({ ...prev, ...res.data }));
+      setTask(res.data);
       onChanged();
     } catch (err) {
       const reason = err.response?.data?.reason;
@@ -70,6 +85,8 @@ export default function TaskDrawer({ taskId, projectId, canEdit, onClose, onChan
     }
   }
 
+  const canEdit = !!task?.canEdit;
+
   return (
     <div className="drawer-overlay" onClick={onClose}>
       <div className="drawer" onClick={(e) => e.stopPropagation()}>
@@ -85,6 +102,11 @@ export default function TaskDrawer({ taskId, projectId, canEdit, onClose, onChan
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
+                {canEdit && !editing && (
+                  <button className="btn btn-sm" onClick={() => setEditing(true)}>
+                    Edit
+                  </button>
+                )}
                 {canEdit && (
                   <button className="btn btn-sm btn-danger" onClick={() => setConfirmDelete(true)}>
                     Delete
@@ -95,6 +117,17 @@ export default function TaskDrawer({ taskId, projectId, canEdit, onClose, onChan
                 </button>
               </div>
             </div>
+
+            {editing && (
+              <div className="drawer-section">
+                <TaskForm
+                  projectId={task.project?._id || projectId}
+                  initialTask={task}
+                  onSubmit={saveEdit}
+                  onCancel={() => setEditing(false)}
+                />
+              </div>
+            )}
 
             <div className="drawer-section">
               <h4>Description</h4>
@@ -146,39 +179,48 @@ export default function TaskDrawer({ taskId, projectId, canEdit, onClose, onChan
                   </div>
                 </div>
               </div>
-              {!canEdit && <p className="disabled-note">You have view-only access to this project.</p>}
+              {!canEdit && <p className="disabled-note">You have view-only access to this task.</p>}
             </div>
 
-            <div className="drawer-section">
-              <h4>Subtasks</h4>
-              <SubtaskList task={task} />
-            </div>
+            {task.canComment && (
+              <div className="drawer-section">
+                <h4>Subtasks</h4>
+                <SubtaskList task={task} canEdit={canEdit} />
+              </div>
+            )}
 
             <div className="drawer-section">
               <h4>Dependencies</h4>
               <DependencySelector
                 task={task}
                 projectId={task.project?._id || projectId}
-                onUpdated={(updated) => setTask((prev) => ({ ...prev, ...updated }))}
+                canEdit={canEdit}
+                onUpdated={(updated) => {
+                  setTask(updated);
+                  onChanged();
+                }}
               />
             </div>
 
-            <div className="drawer-section">
-              <h4>Appears In</h4>
-              <CrossProjectLink task={task} currentProjectId={task.project?._id || projectId} />
-            </div>
+            {task.canComment && (
+              <div className="drawer-section">
+                <h4>Appears In</h4>
+                <CrossProjectLink task={task} currentProjectId={task.project?._id || projectId} canEdit={canEdit} />
+              </div>
+            )}
 
             <div className="drawer-section">
               <h4>Attachments</h4>
               <AttachmentUploader
                 attachments={task.attachments}
+                canEdit={canEdit}
                 onChange={(next) => saveField({ attachments: next })}
               />
             </div>
 
             <div className="drawer-section">
               <h4>Comments</h4>
-              <CommentThread comments={task.comments} onAddComment={addComment} />
+              <CommentThread comments={task.comments} onAddComment={addComment} readOnly={!task.canComment} />
             </div>
 
             <div className="drawer-section">
@@ -202,7 +244,7 @@ export default function TaskDrawer({ taskId, projectId, canEdit, onClose, onChan
       <ConfirmDialog
         open={confirmDelete}
         title="Delete task"
-        message="This can't be undone. Delete this task permanently?"
+        message="This can't be undone. The task and any RCAs opened for it will be deleted."
         confirmLabel="Delete"
         danger
         onConfirm={handleDelete}

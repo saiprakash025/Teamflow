@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { tasksApi } from '../api/endpoints';
 import { useToast } from '../context/ToastContext';
 
-export default function SubtaskList({ task }) {
+export default function SubtaskList({ task, canEdit }) {
   const { showToast } = useToast();
   const [expanded, setExpanded] = useState(true);
   const [subtasks, setSubtasks] = useState(null);
@@ -40,7 +40,7 @@ export default function SubtaskList({ task }) {
       {expanded &&
         subtasks.map((s) => (
           <div key={s._id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0 4px 20px' }}>
-            <input type="checkbox" checked={s.status === 'done'} onChange={() => toggleDone(s)} />
+            <input type="checkbox" disabled={!canEdit} checked={s.status === 'done'} onChange={() => toggleDone(s)} />
             <span style={{ fontSize: 13, textDecoration: s.status === 'done' ? 'line-through' : 'none' }}>
               {s.title}
             </span>

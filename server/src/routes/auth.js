@@ -3,16 +3,26 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { loginLimiter, registerLimiter } = require('../middleware/rateLimit');
 
 const router = express.Router();
 
+// Rejects objects such as {"$ne": null} as well as empty values.
+const isText = (value) => typeof value === 'string' && value.length > 0;
+
 // POST /api/auth/register
-router.post('/register', async (req, res) => {
+router.post('/register', registerLimiter, async (req, res) => {
   try {
     const { name, email, password } = req.body;
 
-    if (!name || !email || !password) {
+    if (![name, email, password].every(isText)) {
       return res.status(400).json({ message: 'Name, email and password are required' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || email.length > 254) {
+      return res.status(400).json({ message: 'Enter a valid email address' });
+    }
+    if (password.length < 6 || password.length > 72) {
+      return res.status(400).json({ message: 'Password must be 6 to 72 characters' });
     }
 
     const existing = await User.findOne({ email });
@@ -46,11 +56,11 @@ router.post('/register', async (req, res) => {
 });
 
 // POST /api/auth/login
-router.post('/login', async (req, res) => {
+router.post('/login', loginLimiter, async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
+    if (!isText(email) || !isText(password)) {
       return res.status(400).json({ message: 'Email and password are required' });
     }
 
@@ -70,7 +80,7 @@ router.post('/login', async (req, res) => {
     };
 
     const accessToken = jwt.sign(payload, process.env.JWT_SECRET, {
-      expiresIn: '15m',
+      expiresIn: process.env.JWT_EXPIRES_IN || '8h',
     });
 
     return res.json({

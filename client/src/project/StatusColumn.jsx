@@ -33,12 +33,13 @@ export default function StatusColumn({ status, label, tasks, onTaskClick, onDrop
           <TaskCard
             key={task._id}
             task={task}
-            draggable={canEdit}
+            draggable={canEdit && task.canEdit !== false}
             onDragStart={(e) => {
               e.dataTransfer.setData('text/task-id', task._id);
               e.dataTransfer.setData('text/from-status', status);
             }}
             onClick={() => onTaskClick(task)}
+            onMove={canEdit && task.canEdit !== false ? (next) => onDropTask(task._id, status, next) : undefined}
           />
         ))}
       </div>

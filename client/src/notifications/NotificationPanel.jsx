@@ -1,3 +1,5 @@
+import { clickable } from '../utils/clickable';
+
 export default function NotificationPanel({ notifications, onMarkRead, onMarkAllRead, onClose }) {
   return (
     <div className="notification-panel card" onMouseLeave={onClose}>
@@ -18,7 +20,7 @@ export default function NotificationPanel({ notifications, onMarkRead, onMarkAll
         <div
           key={n._id}
           className={`notification-item ${n.isRead ? '' : 'unread'}`}
-          onClick={() => onMarkRead(n._id)}
+          {...clickable(() => onMarkRead(n._id))}
         >
           {n.message}
           <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>

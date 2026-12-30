@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useCallback } from 'react';
 import { tasksApi, analyticsApi } from '../api/endpoints';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { formatDay } from '../utils/dates';
 import LoadingSkeleton from '../components/LoadingSkeleton';
 import EmptyState from '../components/EmptyState';
 
@@ -83,6 +84,9 @@ export default function ListView({ projectId, onTaskClick, refreshKey }) {
     try {
       const params = { project: projectId };
       if (priorityFilter !== 'all') params.priority = priorityFilter;
+      if (search.trim()) params.search = search;
+      if (assignedToMe) params.assignedToMe = true;
+      if (openOnly) params.openOnly = true;
       const res = await analyticsApi.exportCsv(params);
       const url = window.URL.createObjectURL(new Blob([res.data]));
       const a = document.createElement('a');
@@ -128,22 +132,32 @@ export default function ListView({ projectId, onTaskClick, refreshKey }) {
       <table className="task-table">
         <thead>
           <tr>
-            <th onClick={() => toggleSort('title')}>Title</th>
-            <th onClick={() => toggleSort('priority')}>Priority {sortKey === 'priority' && (sortDir === 'asc' ? '↑' : '↓')}</th>
-            <th onClick={() => toggleSort('status')}>Status</th>
-            <th onClick={() => toggleSort('dueDate')}>Due {sortKey === 'dueDate' && (sortDir === 'asc' ? '↑' : '↓')}</th>
+            {[
+              ['title', 'Title'],
+              ['priority', 'Priority'],
+              ['status', 'Status'],
+              ['dueDate', 'Due'],
+            ].map(([key, label]) => (
+              <th key={key} aria-sort={sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                <button type="button" className="th-button" onClick={() => toggleSort(key)}>
+                  {label} {sortKey === key && (sortDir === 'asc' ? '↑' : '↓')}
+                </button>
+              </th>
+            ))}
             <th>Assignee</th>
           </tr>
         </thead>
         <tbody>
           {pageItems.map((t) => (
             <tr key={t._id} onClick={() => onTaskClick(t)}>
-              <td>{t.title}</td>
+              <td>
+                <button type="button" className="row-button">{t.title}</button>
+              </td>
               <td>
                 <span className={`priority-badge priority-${t.priority}`}>{t.priority}</span>
               </td>
               <td>{t.status.replace('_', ' ')}</td>
-              <td>{t.dueDate ? new Date(t.dueDate).toLocaleDateString() : '—'}</td>
+              <td>{t.dueDate ? formatDay(t.dueDate) : '—'}</td>
               <td>{t.assignee ? t.assignee.name : 'Unassigned'}</td>
             </tr>
           ))}

@@ -6,13 +6,33 @@ const Task = require('../models/Task');
 const Rca = require('../models/Rca');
 const Project = require('../models/Project');
 const { requireAuth } = require('../middleware/auth');
-const { canViewProject } = require('../utils/permissions');
+const { isValidId, canViewProject } = require('../utils/permissions');
+const { canViewRca } = require('../utils/rcaAccess');
+const { taskAccess } = require('../utils/taskAccess');
+
+// May the caller read the history of this one record?
+async function canReadEntity(entityType, entityId, user) {
+  if (entityType === 'rca') {
+    const rca = await Rca.findById(entityId);
+    return !!rca && canViewRca(rca, user);
+  }
+  if (entityType === 'task') {
+    const task = await Task.findById(entityId).select('project');
+    return !!task && (await taskAccess(task, user)).canRead;
+  }
+  const project = await Project.findById(entityId);
+  return !!project && canViewProject(project, user);
+}
 
 router.get('/', requireAuth, async (req, res) => {
   try {
     const { entityType, entityId, project } = req.query;
 
     const query = {};
+
+    if ((project && !isValidId(project)) || (entityId && !isValidId(entityId))) {
+      return res.status(400).json({ message: 'Invalid id' });
+    }
 
     if (project) {
       const projectDoc = await Project.findById(project);
@@ -31,8 +51,15 @@ router.get('/', requireAuth, async (req, res) => {
         { entityType: 'rca', entityId: { $in: rcaIds } },
       ];
     } else {
-      if (entityType) query.entityType = entityType;
-      if (entityId) query.entityId = entityId;
+      // Every path must be authorised: there is no unfiltered listing.
+      if (!['task', 'rca', 'project'].includes(entityType) || !entityId) {
+        return res.status(400).json({ message: 'Provide project, or entityType and entityId' });
+      }
+      if (!(await canReadEntity(entityType, entityId, req.user))) {
+        return res.status(403).json({ message: 'Not allowed to view this activity' });
+      }
+      query.entityType = entityType;
+      query.entityId = entityId;
     }
 
     const logs = await ActivityLog.find(query)

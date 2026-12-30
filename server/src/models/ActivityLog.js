@@ -35,6 +35,8 @@ const activityLogSchema = new mongoose.Schema(
   }
 );
 
+activityLogSchema.index({ entityType: 1, entityId: 1, createdAt: -1 });
+
 const ActivityLog = mongoose.model('ActivityLog', activityLogSchema);
 
 module.exports = ActivityLog;

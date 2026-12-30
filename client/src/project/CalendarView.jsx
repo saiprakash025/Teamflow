@@ -1,6 +1,8 @@
 import { useEffect, useState, useCallback } from 'react';
 import { tasksApi } from '../api/endpoints';
 import { useToast } from '../context/ToastContext';
+import { clickable } from '../utils/clickable';
+import { dayKey, localDay } from '../utils/dates';
 import LoadingSkeleton from '../components/LoadingSkeleton';
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -49,7 +51,7 @@ export default function CalendarView({ projectId, onTaskClick, refreshKey }) {
   const tasksByDate = {};
   tasks.forEach((t) => {
     if (!t.dueDate) return;
-    const key = new Date(t.dueDate).toDateString();
+    const key = dayKey(t.dueDate);
     tasksByDate[key] = tasksByDate[key] || [];
     tasksByDate[key].push(t);
   });
@@ -78,12 +80,12 @@ export default function CalendarView({ projectId, onTaskClick, refreshKey }) {
           </div>
         ))}
         {cells.map((cell, i) => {
-          const dayTasks = tasksByDate[cell.date.toDateString()] || [];
+          const dayTasks = tasksByDate[localDay(cell.date)] || [];
           return (
             <div key={i} className={`calendar-cell ${cell.otherMonth ? 'other-month' : ''}`}>
               <div className="day-number">{cell.day}</div>
               {dayTasks.slice(0, 3).map((t) => (
-                <div key={t._id} className="calendar-task-chip" onClick={() => onTaskClick(t)}>
+                <div key={t._id} className="calendar-task-chip" {...clickable(() => onTaskClick(t))}>
                   {t.title}
                 </div>
               ))}
