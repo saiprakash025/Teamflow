@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import AuthLayout from '../components/AuthLayout';
 
 export default function Register() {
   const { register } = useAuth();
@@ -26,7 +27,7 @@ export default function Register() {
   }
 
   return (
-    <div className="auth-page">
+    <AuthLayout>
       <form className="auth-card card" onSubmit={handleSubmit}>
         <h1>Create your account</h1>
         <p className="subtitle">
@@ -63,6 +64,6 @@ export default function Register() {
           Already have an account? <Link to="/login">Log in</Link>
         </p>
       </form>
-    </div>
+    </AuthLayout>
   );
 }

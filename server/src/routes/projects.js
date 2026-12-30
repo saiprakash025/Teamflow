@@ -27,7 +27,11 @@ router.get('/', requireAuth, async (req, res) => {
 
     const projects = await Project.find({
       $or: [{ owner: userId }, { 'members.user': userId }],
-    }).sort({ createdAt: -1 });
+    })
+      .sort({ createdAt: -1 })
+      // names for the avatars on the dashboard cards
+      .populate('owner', 'name')
+      .populate('members.user', 'name');
 
     res.json(projects);
   } catch (err) {

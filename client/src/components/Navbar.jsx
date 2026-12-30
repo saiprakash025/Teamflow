@@ -2,6 +2,7 @@ import { Link, useMatch, useNavigate } from 'react-router-dom';
 import { preferencesApi } from '../api/endpoints';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import Avatar from './Avatar';
 import NotificationBell from '../notifications/NotificationBell';
 
 export default function Navbar() {
@@ -24,6 +25,7 @@ export default function Navbar() {
     <div className="navbar">
       <div className="navbar-left">
         <Link to="/dashboard" className="navbar-brand">
+          <span className="logo-mark" aria-hidden="true" />
           TeamFlow
         </Link>
       </div>
@@ -32,7 +34,8 @@ export default function Navbar() {
           {theme === 'light' ? '🌙' : '☀️'}
         </button>
         <NotificationBell />
-        <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>{user.name}</span>
+        <Avatar name={user.name} />
+        <span className="navbar-name">{user.name}</span>
         <button
           className="btn btn-sm"
           onClick={() => {
