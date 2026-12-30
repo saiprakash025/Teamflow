@@ -197,7 +197,7 @@ sequenceDiagram
 ### 1. Clone the repository
 
 ```bash
-git clone <your-repository-url> teamflow
+git clone https://github.com/saiprakash025/Teamflow.git teamflow
 cd teamflow
 ```
 
